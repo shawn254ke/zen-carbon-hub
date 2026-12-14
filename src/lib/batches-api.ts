@@ -33,6 +33,25 @@ export type BatchSyncItem = {
   batchData: BatchDataSyncEntry[];
 };
 
+export type BatchPrinterData = {
+  date: string | null;
+  batchNumber: string | null;
+  truckNumber: string | null;
+  time: string | null;
+  timestamp: string | null;
+  cycleNumber: number;
+  cycleSeconds: number;
+  sand: number | null;
+  aggregate10mm: number | null;
+  aggregate20mm: number | null;
+  cement1: number | null;
+  cement2: number | null;
+  water: number | null;
+  admixture: number | null;
+  total: number | null;
+  carbonated: boolean;
+};
+
 type BackendBatchDataSyncDto = Partial<BatchDataSyncEntry> & {
   Co2weight?: string | number | null;
   co2weight?: string | number | null;
@@ -52,9 +71,33 @@ type BackendBatchSyncDto = {
   batchData?: BackendBatchDataSyncDto[] | null;
 };
 
+type BackendBatchPrinterDataDto = {
+  date?: string | null;
+  batchNumber?: string | null;
+  truckNumber?: string | null;
+  time?: string | null;
+  timestamp?: string | null;
+  cycleNumber?: string | number | null;
+  cycleSeconds?: string | number | null;
+  sand?: string | number | null;
+  aggregate10mm?: string | number | null;
+  aggregate20mm?: string | number | null;
+  cement1?: string | number | null;
+  cement2?: string | number | null;
+  water?: string | number | null;
+  admixture?: string | number | null;
+  total?: string | number | null;
+  carbonated?: boolean | null;
+};
+
 function getBatchesEndpoint() {
   const base = import.meta.env.VITE_API_BASE_URL?.replace(/\/$/, "") ?? "";
   return base ? `${base}/api/batches` : "/api/batches";
+}
+
+function getBatchPrinterDataEndpoint() {
+  const base = import.meta.env.VITE_API_BASE_URL?.replace(/\/$/, "") ?? "";
+  return base ? `${base}/api/batch-printer-data` : "/api/batch-printer-data";
 }
 
 function toNumber(value: unknown) {
@@ -62,10 +105,37 @@ function toNumber(value: unknown) {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
+function toNullableNumber(value: string | number | null | undefined) {
+  if (value == null || value === "") return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
 function toOptionalNumber(value: string | number | null | undefined) {
   if (value == null || value === "") return undefined;
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+function mapBatchPrinterData(dto: BackendBatchPrinterDataDto): BatchPrinterData {
+  return {
+    date: dto.date ?? null,
+    batchNumber: dto.batchNumber ?? null,
+    truckNumber: dto.truckNumber ?? null,
+    time: dto.time ?? null,
+    timestamp: dto.timestamp ?? null,
+    cycleNumber: toNumber(dto.cycleNumber),
+    cycleSeconds: toNumber(dto.cycleSeconds),
+    sand: toNullableNumber(dto.sand),
+    aggregate10mm: toNullableNumber(dto.aggregate10mm),
+    aggregate20mm: toNullableNumber(dto.aggregate20mm),
+    cement1: toNullableNumber(dto.cement1),
+    cement2: toNullableNumber(dto.cement2),
+    water: toNullableNumber(dto.water),
+    admixture: toNullableNumber(dto.admixture),
+    total: toNullableNumber(dto.total),
+    carbonated: Boolean(dto.carbonated),
+  };
 }
 
 function mapBatchData(dto: BackendBatchDataSyncDto): BatchDataSyncEntry {
@@ -123,4 +193,22 @@ export async function fetchBatchesApi(token?: string | null) {
 
   const data = (await response.json()) as BackendBatchSyncDto[];
   return data.map(mapBatch).filter((batch) => batch.batchCode);
+}
+
+export async function fetchBatchPrinterDataApi(token?: string | null) {
+  const authToken = token ?? getStoredSession().token;
+  const response = await fetch(getBatchPrinterDataEndpoint(), {
+    headers: authToken ? { Authorization: `Bearer ${authToken}` } : undefined,
+  });
+
+  if (!response.ok) {
+    if (response.status === 401) {
+      expireSession();
+      throw new Error("Your session has expired. Please sign in again.");
+    }
+    throw new Error(`Unable to load batch printer data (${response.status})`);
+  }
+
+  const data = (await response.json()) as BackendBatchPrinterDataDto[];
+  return data.map(mapBatchPrinterData);
 }

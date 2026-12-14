@@ -1,20 +1,20 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
 import { AppShell } from "@/components/app-shell";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
+import { Input } from "@/components/ui/input";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useAuth } from "@/lib/auth";
 import { useProjects } from "@/lib/projects-context";
-import { Factory, Leaf, DollarSign } from "lucide-react";
-import { CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
+import { fetchBatchPrinterDataApi, type BatchPrinterData } from "@/lib/batches-api";
+import { Boxes, Factory, Package } from "lucide-react";
 
 export const Route = createFileRoute("/client")({
   component: ClientDashboard,
 });
 
-const REMOVALS_TCO2E = 0.068;
 const CEMENT_SAVINGS_KG = 68.4;
-const CEMENT_SAVINGS_VALUE_KES = 38880;
 
 function Stat({
   label,
@@ -56,163 +56,219 @@ function Stat({
 function ClientDashboard() {
   const { user } = useAuth();
   const { projects } = useProjects();
+  const [batchPrinterData, setBatchPrinterData] = useState<BatchPrinterData[]>([]);
+  const [isLoadingBatchData, setIsLoadingBatchData] = useState(true);
+  const [batchDataError, setBatchDataError] = useState<string | null>(null);
+  const [searchTerm, setSearchTerm] = useState("");
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
 
-  const formatKes = (value: number) =>
-    new Intl.NumberFormat("en-KE", {
-      style: "currency",
-      currency: "KES",
-      maximumFractionDigits: 0,
-    }).format(value);
+  useEffect(() => {
+    let isCurrent = true;
 
+    void fetchBatchPrinterDataApi()
+      .then((data) => {
+        if (isCurrent) setBatchPrinterData(data);
+      })
+      .catch((loadError: unknown) => {
+        if (isCurrent) {
+          setBatchDataError(loadError instanceof Error ? loadError.message : "Unable to load batch printer data.");
+        }
+      })
+      .finally(() => {
+        if (isCurrent) setIsLoadingBatchData(false);
+      });
+
+    return () => {
+      isCurrent = false;
+    };
+  }, []);
+
+  const formatQuantity = (value: number) =>
+    new Intl.NumberFormat("en-KE", { maximumFractionDigits: 2 }).format(value);
   const industrialProjects = projects.filter((p) => p.category === "industrial");
-
-  const monthlyData = [
-    { month: "Jan", removals: 0.003, savings: 2140 },
-    { month: "Feb", removals: 0.004, savings: 2340 },
-    { month: "Mar", removals: 0.004, savings: 2540 },
-    { month: "Apr", removals: 0.005, savings: 2740 },
-    { month: "May", removals: 0.005, savings: 2940 },
-    { month: "Jun", removals: 0.005, savings: 3140 },
-    { month: "Jul", removals: 0.006, savings: 3340 },
-    { month: "Aug", removals: 0.006, savings: 3540 },
-    { month: "Sep", removals: 0.007, savings: 3740 },
-    { month: "Oct", removals: 0.007, savings: 3940 },
-    { month: "Nov", removals: 0.008, savings: 4140 },
-    { month: "Dec", removals: 0.008, savings: 4340 },
-  ];
+  const hasInvalidDateRange = Boolean(startDate && endDate && startDate > endDate);
+  const periodBatchData = hasInvalidDateRange
+    ? []
+    : batchPrinterData.filter(
+        (batch) =>
+          (!startDate || (batch.date != null && batch.date >= startDate)) &&
+          (!endDate || (batch.date != null && batch.date <= endDate)),
+      );
+  const normalizedSearch = searchTerm.trim().toLocaleLowerCase();
+  const periodLabel = startDate || endDate ? `${startDate || "Any date"} to ${endDate || "Any date"}` : "All dates";
+  const filteredBatchData = periodBatchData.filter((batch) => {
+    if (!normalizedSearch) return true;
+    return [...Object.values(batch), batch.carbonated ? "yes" : "no"].some((value) =>
+      String(value ?? "").toLocaleLowerCase().includes(normalizedSearch),
+    );
+  });
+  const aggregatesUsed = periodBatchData.reduce(
+    (total, batch) => total + (batch.sand ?? 0) + (batch.aggregate10mm ?? 0) + (batch.aggregate20mm ?? 0),
+    0,
+  );
+  const cementUsed = periodBatchData.reduce(
+    (total, batch) => total + (batch.cement1 ?? 0) + (batch.cement2 ?? 0),
+    0,
+  );
+  const admixtureUsed = periodBatchData.reduce((total, batch) => total + (batch.admixture ?? 0), 0);
 
   return (
     <AppShell title="Client Dashboard">
       <div className="space-y-6">
         <div>
           <div className="text-sm text-muted-foreground">Welcome, {user.name.split(" ")[0]}</div>
-          <h2 className="text-2xl font-semibold tracking-tight">Your carbon & cement impact</h2>
+          <h2 className="text-2xl font-semibold tracking-tight">Your cement impact</h2>
           <p className="text-sm text-muted-foreground mt-1">
-            A live view of how Zen Carbon's mineralization process is reducing your cement footprint and translating it into savings.
+            Review cement savings and material usage across your batch production.
           </p>
         </div>
 
         <div className="grid gap-4 md:grid-cols-3">
           <Stat
-            label="CO₂ removed"
-            value={`${REMOVALS_TCO2E} tCO₂`}
-            hint="Durable carbon storage"
-            icon={Leaf}
-            accent="green"
-          />
-          <Stat
-            label="Cement savings"
+            label="Cement saved"
             value={`${CEMENT_SAVINGS_KG} kg`}
-            hint="Material saved"
+            hint="Reported cement savings"
             icon={Factory}
             accent="primary"
           />
           <Stat
-            label="Equivalent value"
-            value={formatKes(CEMENT_SAVINGS_VALUE_KES)}
-            hint="Cement savings value"
-            icon={DollarSign}
+            label="Aggregates used"
+            value={`${formatQuantity(aggregatesUsed)} kg`}
+            hint="Sand and 10 mm / 20 mm aggregates"
+            icon={Boxes}
             accent="green"
+          />
+          <Stat
+            label="Cement used"
+            value={`${formatQuantity(cementUsed)} kg`}
+            hint="Cement 1 and cement 2"
+            icon={Package}
+            accent="amber"
           />
         </div>
 
-        <div className="grid gap-4 lg:grid-cols-3">
-          <Card className="lg:col-span-2">
-            <CardHeader>
-              <CardTitle>Process overview</CardTitle>
-              <CardDescription>Illustrative monthly removals and savings</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-6">
-              <div className="space-y-2">
-                <div className="text-xs uppercase tracking-wider text-muted-foreground">CO₂ removals (tonnes CO₂e)</div>
-                <ChartContainer
-                  className="h-56 w-full"
-                  config={{
-                    removals: {
-                      label: "CO₂ removed (tonnes)",
-                      color: "hsl(var(--primary))",
-                    },
-                  }}
-                >
-                  <LineChart data={monthlyData} margin={{ left: 8, right: 8, top: 8, bottom: 0 }}>
-                    <CartesianGrid vertical={false} strokeDasharray="3 3" />
-                    <XAxis dataKey="month" tickLine={false} axisLine={false} />
-                    <YAxis
-                      tickLine={false}
-                      axisLine={false}
-                      tickFormatter={(value) => `${Number(value).toFixed(3)} t`}
-                    />
-                    <ChartTooltip content={<ChartTooltipContent />} />
-                    <Line
-                      type="monotone"
-                      dataKey="removals"
-                      stroke="var(--color-removals)"
-                      strokeWidth={2.5}
-                      dot={{ r: 3, fill: "var(--color-removals)" }}
-                      activeDot={{ r: 5 }}
-                    />
-                  </LineChart>
-                </ChartContainer>
-              </div>
-
-              <div className="space-y-2">
-                <div className="text-xs uppercase tracking-wider text-muted-foreground">Estimated savings (KES)</div>
-                <ChartContainer
-                  className="h-56 w-full"
-                  config={{
-                    savings: {
-                      label: "Estimated savings",
-                      color: "hsl(158 64% 42%)",
-                    },
-                  }}
-                >
-                  <LineChart data={monthlyData} margin={{ left: 8, right: 8, top: 8, bottom: 0 }}>
-                    <CartesianGrid vertical={false} strokeDasharray="3 3" />
-                    <XAxis dataKey="month" tickLine={false} axisLine={false} />
-                    <YAxis
-                      tickLine={false}
-                      axisLine={false}
-                      tickFormatter={(value) => `KES ${Math.round(Number(value) / 1000)}k`}
-                    />
-                    <ChartTooltip content={<ChartTooltipContent />} />
-                    <Line
-                      type="monotone"
-                      dataKey="savings"
-                      stroke="var(--color-savings)"
-                      strokeWidth={2.5}
-                      dot={{ r: 3, fill: "var(--color-savings)" }}
-                      activeDot={{ r: 5 }}
-                    />
-                  </LineChart>
-                </ChartContainer>
-              </div>
-
-              <div className="text-[11px] text-muted-foreground leading-relaxed">
-                Illustrative monthly values for presentation; monthly removals total {REMOVALS_TCO2E} tonnes CO₂e and savings total {formatKes(CEMENT_SAVINGS_VALUE_KES)}.
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle>Savings breakdown</CardTitle>
-              <CardDescription>Reported cement savings and equivalent value</CardDescription>
-            </CardHeader>
+        <Card>
+          <CardHeader>
+            <CardTitle>Batch production data</CardTitle>
+            <CardDescription>Materials and cycle details reported by the batch printer</CardDescription>
+          </CardHeader>
             <CardContent className="space-y-4">
-              <div className="rounded-md border p-3">
-                <div className="text-xs uppercase tracking-wider text-muted-foreground">Cement saved</div>
-                <div className="text-lg font-semibold mt-1">{CEMENT_SAVINGS_KG} kg</div>
+              <div className="space-y-1">
+                <p className="text-sm font-medium">
+                  Period totals ({periodLabel}):
+                  {" "}Cement used {formatQuantity(cementUsed)} kg · Cement saved {formatQuantity(CEMENT_SAVINGS_KG)} kg
+                  {" "}· Aggregates used {formatQuantity(aggregatesUsed)} kg · Admixture used {formatQuantity(admixtureUsed)} kg
+                </p>
+                <p className="text-xs text-muted-foreground">Cement saved uses the existing reported value.</p>
               </div>
-              <div className="rounded-md border p-3">
-                <div className="text-xs uppercase tracking-wider text-muted-foreground">Equivalent value</div>
-                <div className="text-lg font-semibold mt-1">{formatKes(CEMENT_SAVINGS_VALUE_KES)}</div>
+              <div className="grid gap-3 md:grid-cols-[minmax(16rem,1fr)_repeat(2,minmax(10rem,12rem))]">
+                <div className="space-y-1">
+                  <label htmlFor="batch-search" className="text-sm font-medium">Search batches</label>
+                  <Input
+                    id="batch-search"
+                    value={searchTerm}
+                    onChange={(event) => setSearchTerm(event.target.value)}
+                    placeholder="Search any batch detail"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="batch-start-date" className="text-sm font-medium">From date</label>
+                  <Input
+                    id="batch-start-date"
+                    type="date"
+                    max={endDate || undefined}
+                    value={startDate}
+                    onChange={(event) => setStartDate(event.target.value)}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="batch-end-date" className="text-sm font-medium">To date</label>
+                  <Input
+                    id="batch-end-date"
+                    type="date"
+                    min={startDate || undefined}
+                    value={endDate}
+                    onChange={(event) => setEndDate(event.target.value)}
+                  />
+                </div>
               </div>
-              <p className="text-[11px] text-muted-foreground leading-relaxed">
-                Cement savings value is reported as KES 38,880.
-              </p>
-            </CardContent>
-          </Card>
-        </div>
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Date</TableHead>
+                    <TableHead>Batch number</TableHead>
+                    <TableHead>Truck number</TableHead>
+                    <TableHead>Time</TableHead>
+                    <TableHead>Timestamp</TableHead>
+                    <TableHead className="text-right">Cycle</TableHead>
+                    <TableHead className="text-right">Cycle seconds</TableHead>
+                    <TableHead className="text-right">Sand (kg)</TableHead>
+                    <TableHead className="text-right">Aggregate 10 mm (kg)</TableHead>
+                    <TableHead className="text-right">Aggregate 20 mm (kg)</TableHead>
+                    <TableHead className="text-right">Cement 1 (kg)</TableHead>
+                    <TableHead className="text-right">Cement 2 (kg)</TableHead>
+                    <TableHead className="text-right">Water (kg)</TableHead>
+                    <TableHead className="text-right">Admixture (kg)</TableHead>
+                    <TableHead className="text-right">Total (kg)</TableHead>
+                    <TableHead>Carbonated</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {batchDataError ? (
+                    <TableRow>
+                      <TableCell colSpan={16} className="text-center text-destructive">
+                        {batchDataError}
+                      </TableCell>
+                    </TableRow>
+                  ) : isLoadingBatchData ? (
+                    <TableRow>
+                      <TableCell colSpan={16} className="text-center text-muted-foreground">
+                        Loading batch data...
+                      </TableCell>
+                    </TableRow>
+                  ) : hasInvalidDateRange ? (
+                    <TableRow>
+                      <TableCell colSpan={16} className="text-center text-muted-foreground">
+                        The start date must be on or before the end date.
+                      </TableCell>
+                    </TableRow>
+                  ) : filteredBatchData.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={16} className="text-center text-muted-foreground">
+                        {batchPrinterData.length === 0
+                          ? "No batch printer data available."
+                          : "No batch records match the selected period or search."}
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    filteredBatchData.map((batch, index) => (
+                      <TableRow key={`${batch.batchNumber ?? "batch"}-${batch.timestamp ?? index}-${batch.cycleNumber}`}>
+                        <TableCell className="whitespace-nowrap">{batch.date ?? "—"}</TableCell>
+                        <TableCell className="font-medium">{batch.batchNumber ?? "—"}</TableCell>
+                        <TableCell>{batch.truckNumber ?? "—"}</TableCell>
+                        <TableCell className="whitespace-nowrap">{batch.time ?? "—"}</TableCell>
+                        <TableCell className="whitespace-nowrap">{batch.timestamp ?? "—"}</TableCell>
+                        <TableCell className="text-right">{batch.cycleNumber}</TableCell>
+                        <TableCell className="text-right">{batch.cycleSeconds}</TableCell>
+                        <TableCell className="text-right">{batch.sand == null ? "—" : formatQuantity(batch.sand)}</TableCell>
+                        <TableCell className="text-right">{batch.aggregate10mm == null ? "—" : formatQuantity(batch.aggregate10mm)}</TableCell>
+                        <TableCell className="text-right">{batch.aggregate20mm == null ? "—" : formatQuantity(batch.aggregate20mm)}</TableCell>
+                        <TableCell className="text-right">{batch.cement1 == null ? "—" : formatQuantity(batch.cement1)}</TableCell>
+                        <TableCell className="text-right">{batch.cement2 == null ? "—" : formatQuantity(batch.cement2)}</TableCell>
+                        <TableCell className="text-right">{batch.water == null ? "—" : formatQuantity(batch.water)}</TableCell>
+                        <TableCell className="text-right">{batch.admixture == null ? "—" : formatQuantity(batch.admixture)}</TableCell>
+                        <TableCell className="text-right">{batch.total == null ? "—" : formatQuantity(batch.total)}</TableCell>
+                        <TableCell>{batch.carbonated ? "Yes" : "No"}</TableCell>
+                      </TableRow>
+                    ))
+                  )}
+                </TableBody>
+              </Table>
+            </div>
+          </CardContent>
+        </Card>
 
         <Card>
           <CardHeader>
@@ -227,11 +283,8 @@ function ClientDashboard() {
                   <div className="text-xs text-muted- foreground">{p.code} · {p.location}</div>
                 </div>
                 <div className="text-right">
-                  <div className="text-sm font-medium">{(p.emissionsAvoidedTco2e ?? 0).toLocaleString()} tCO₂e</div>
+                  <div className="text-sm font-medium">{p.batchesRun} batches</div>
                   <div className="mt-1 flex justify-end gap-1">
-                    {p.name.toLowerCase().includes("flamingo") && (
-                      <Badge variant="secondary">0.068 tCO₂</Badge>
-                    )}
                     <Badge variant="secondary" className="capitalize">{p.status}</Badge>
                   </div>
                 </div>

@@ -17,7 +17,13 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { toast } from "sonner";
 import { getDefaultDepartments } from "@/lib/evidence-config-api";
 import { fetchProjectsApi, getProjectsCache, type Batch, type EvidenceItem, type LabResult, type LaboratoryAnalysis, type Project } from "@/lib/projects-api";
-import { fetchBatchesApi, type BatchDataSyncEntry, type BatchSyncItem } from "@/lib/batches-api";
+import {
+  fetchBatchPrinterDataApi,
+  fetchBatchesApi,
+  type BatchDataSyncEntry,
+  type BatchPrinterData,
+  type BatchSyncItem,
+} from "@/lib/batches-api";
 import { useProjects } from "@/lib/projects-context";
 
 const DEPARTMENTS = getDefaultDepartments();
@@ -361,6 +367,9 @@ function ProjectDetail() {
   const [entryDialogBatch, setEntryDialogBatch] = useState<string | null>(null);
   const [syncedBatches, setSyncedBatches] = useState<BatchSyncItem[]>([]);
   const [batchSyncError, setBatchSyncError] = useState<string | null>(null);
+  const [batchPrinterData, setBatchPrinterData] = useState<BatchPrinterData[]>([]);
+  const [isLoadingPrinterData, setIsLoadingPrinterData] = useState(true);
+  const [printerDataError, setPrinterDataError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -377,6 +386,29 @@ function ProjectDetail() {
           setSyncedBatches([]);
           setBatchSyncError(error instanceof Error ? error.message : "Unable to load synchronized batches.");
         }
+      });
+
+    return () => { cancelled = true; };
+  }, [token]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    void fetchBatchPrinterDataApi(token)
+      .then((data) => {
+        if (!cancelled) {
+          setBatchPrinterData(data);
+          setPrinterDataError(null);
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setBatchPrinterData([]);
+          setPrinterDataError(error instanceof Error ? error.message : "Unable to load concrete batch data.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingPrinterData(false);
       });
 
     return () => { cancelled = true; };
@@ -703,7 +735,8 @@ function ProjectDetail() {
         <Tabs defaultValue="operations">
           <TabsList>
             <TabsTrigger value="operations">Operations</TabsTrigger>
-            <TabsTrigger value="batches">Batches</TabsTrigger>
+            <TabsTrigger value="batches">Carbonation cycle data</TabsTrigger>
+            <TabsTrigger value="concrete-batches">Concrete batch data</TabsTrigger>
             <TabsTrigger value="evidence">Evidence</TabsTrigger>
             <TabsTrigger value="lab">Lab results</TabsTrigger>
             <TabsTrigger value="emissions">Emissions</TabsTrigger>
@@ -755,7 +788,7 @@ function ProjectDetail() {
               <Card>
                 <CardHeader className="flex flex-row items-center justify-between">
                   <div>
-                    <CardTitle>Batches</CardTitle>
+                    <CardTitle>Carbonation cycle data</CardTitle>
                     <CardDescription>Every batch supports lab result and supporting document uploads.</CardDescription>
                   </div>
                   {can("projects:edit") && (
@@ -925,6 +958,83 @@ function ProjectDetail() {
                 )}
               </Dialog>
             </TabsContent>
+
+          <TabsContent value="concrete-batches" className="mt-4">
+            <Card>
+              <CardHeader>
+                <CardTitle>Concrete batch data</CardTitle>
+                <CardDescription>Concrete production records reported by the batch printer.</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <div className="overflow-x-auto">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Date</TableHead>
+                        <TableHead>Batch number</TableHead>
+                        <TableHead>Truck number</TableHead>
+                        <TableHead>Time</TableHead>
+                        <TableHead>Timestamp</TableHead>
+                        <TableHead className="text-right">Cycle</TableHead>
+                        <TableHead className="text-right">Cycle seconds</TableHead>
+                        <TableHead className="text-right">Sand (kg)</TableHead>
+                        <TableHead className="text-right">Aggregate 10 mm (kg)</TableHead>
+                        <TableHead className="text-right">Aggregate 20 mm (kg)</TableHead>
+                        <TableHead className="text-right">Cement 1 (kg)</TableHead>
+                        <TableHead className="text-right">Cement 2 (kg)</TableHead>
+                        <TableHead className="text-right">Water (kg)</TableHead>
+                        <TableHead className="text-right">Admixture (kg)</TableHead>
+                        <TableHead className="text-right">Total (kg)</TableHead>
+                        <TableHead>Carbonated</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {printerDataError ? (
+                        <TableRow>
+                          <TableCell colSpan={16} className="text-center text-destructive">
+                            {printerDataError}
+                          </TableCell>
+                        </TableRow>
+                      ) : isLoadingPrinterData ? (
+                        <TableRow>
+                          <TableCell colSpan={16} className="text-center text-muted-foreground">
+                            Loading concrete batch data...
+                          </TableCell>
+                        </TableRow>
+                      ) : batchPrinterData.length === 0 ? (
+                        <TableRow>
+                          <TableCell colSpan={16} className="text-center text-muted-foreground">
+                            No concrete batch data available.
+                          </TableCell>
+                        </TableRow>
+                      ) : (
+                        batchPrinterData.map((batch, index) => (
+                          <TableRow key={`${batch.batchNumber ?? "batch"}-${batch.timestamp ?? index}-${batch.cycleNumber}`}>
+                            <TableCell className="whitespace-nowrap">{batch.date ?? "—"}</TableCell>
+                            <TableCell className="font-medium">{batch.batchNumber ?? "—"}</TableCell>
+                            <TableCell>{batch.truckNumber ?? "—"}</TableCell>
+                            <TableCell className="whitespace-nowrap">{batch.time ?? "—"}</TableCell>
+                            <TableCell className="whitespace-nowrap">{batch.timestamp ?? "—"}</TableCell>
+                            <TableCell className="text-right">{batch.cycleNumber}</TableCell>
+                            <TableCell className="text-right">{batch.cycleSeconds}</TableCell>
+                            <TableCell className="text-right">{formatOperationValue(batch.sand ?? undefined, "")}</TableCell>
+                            <TableCell className="text-right">{formatOperationValue(batch.aggregate10mm ?? undefined, "")}</TableCell>
+                            <TableCell className="text-right">{formatOperationValue(batch.aggregate20mm ?? undefined, "")}</TableCell>
+                            <TableCell className="text-right">{formatOperationValue(batch.cement1 ?? undefined, "")}</TableCell>
+                            <TableCell className="text-right">{formatOperationValue(batch.cement2 ?? undefined, "")}</TableCell>
+                            <TableCell className="text-right">{formatOperationValue(batch.water ?? undefined, "")}</TableCell>
+                            <TableCell className="text-right">{formatOperationValue(batch.admixture ?? undefined, "")}</TableCell>
+                            <TableCell className="text-right">{formatOperationValue(batch.total ?? undefined, "")}</TableCell>
+                            <TableCell>{batch.carbonated ? "Yes" : "No"}</TableCell>
+                          </TableRow>
+                        ))
+                      )}
+                    </TableBody>
+                  </Table>
+                </div>
+              </CardContent>
+            </Card>
+          </TabsContent>
 
           <TabsContent value="evidence" className="mt-4 space-y-4">
             {DEPARTMENTS.map((d) => {
