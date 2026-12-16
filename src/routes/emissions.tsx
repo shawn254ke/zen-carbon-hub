@@ -31,7 +31,17 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { AlertCircle, Loader2, Plus, RefreshCw, Truck, Zap, Leaf, Trash2 } from "lucide-react";
+import {
+  AlertCircle,
+  Loader2,
+  Plus,
+  RefreshCw,
+  Settings2,
+  Truck,
+  Zap,
+  Leaf,
+  Trash2,
+} from "lucide-react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -60,10 +70,13 @@ const EMISSION_CATEGORIES: { key: EmissionCategory; label: string; description: 
 import {
   createEmissionActivity,
   deleteEmissionActivity,
+  fetchEnergyEmissionFactor,
   fetchEmissionActivities,
+  saveEnergyEmissionFactor,
   type CdrInclusionStatus,
   type CreateEmissionActivityRequest,
   type EmissionActivityRecord,
+  type EnergyEmissionFactorSettings,
   type EnergySource,
   type TransportMethod,
 } from "@/lib/emissions-api";
@@ -103,11 +116,16 @@ function EmissionsPage() {
   const [filter, setFilter] = useState<CategoryFilter>("all");
   const [deleteTarget, setDeleteTarget] = useState<DisplayActivity | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [energyFactor, setEnergyFactor] = useState<number | null>(null);
+  const [energyFactorError, setEnergyFactorError] = useState<string | null>(null);
+  const [isEnergyFactorLoading, setIsEnergyFactorLoading] = useState(true);
 
   useEffect(() => {
     const controller = new AbortController();
     setIsLoading(true);
     setError(null);
+    setIsEnergyFactorLoading(true);
+    setEnergyFactorError(null);
     fetchEmissionActivities(controller.signal)
       .then(setActivities)
       .catch((loadError: unknown) => {
@@ -119,6 +137,18 @@ function EmissionsPage() {
       })
       .finally(() => {
         if (!controller.signal.aborted) setIsLoading(false);
+      });
+    fetchEnergyEmissionFactor(controller.signal)
+      .then((settings) => setEnergyFactor(settings.kgCo2ePerKwh))
+      .catch((loadError: unknown) => {
+        if (!controller.signal.aborted) {
+          setEnergyFactorError(
+            loadError instanceof Error ? loadError.message : "Unable to load energy settings.",
+          );
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setIsEnergyFactorLoading(false);
       });
     return () => controller.abort();
   }, [refreshKey]);
@@ -227,10 +257,28 @@ function EmissionsPage() {
               )}
               Refresh
             </Button>
+            <EnergyEmissionSettingsDialog
+              settings={{ kgCo2ePerKwh: energyFactor }}
+              isLoading={isEnergyFactorLoading}
+              onSaved={(settings) => {
+                setEnergyFactor(settings.kgCo2ePerKwh);
+                setEnergyFactorError(null);
+                toast.success("Energy emission factor saved.");
+              }}
+            />
             <AddActivityDialog projects={projects} onAdded={handleAdded} />
           </div>
         </div>
 
+        {energyFactorError && (
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
+          >
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <div className="flex-1">{energyFactorError}</div>
+          </div>
+        )}
         {error && (
           <div
             role="alert"
@@ -453,6 +501,96 @@ function EmissionsPage() {
         </Card>
       </div>
     </AppShell>
+  );
+}
+
+function EnergyEmissionSettingsDialog({
+  settings,
+  isLoading,
+  onSaved,
+}: {
+  settings: EnergyEmissionFactorSettings;
+  isLoading: boolean;
+  onSaved: (settings: EnergyEmissionFactorSettings) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [value, setValue] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
+
+  useEffect(() => {
+    if (open && !isLoading) {
+      setValue(settings.kgCo2ePerKwh === null ? "" : String(settings.kgCo2ePerKwh));
+    }
+  }, [open, isLoading, settings.kgCo2ePerKwh]);
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const factor = Number(value);
+    if (!value.trim() || !Number.isFinite(factor) || factor < 0) {
+      toast.error("Enter a non-negative energy emission factor.");
+      return;
+    }
+
+    setIsSaving(true);
+    try {
+      onSaved(await saveEnergyEmissionFactor(factor));
+      setOpen(false);
+    } catch (saveError) {
+      toast.error(
+        saveError instanceof Error ? saveError.message : "Unable to save the energy emission factor.",
+      );
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button variant="outline">
+          <Settings2 className="mr-1 h-4 w-4" /> Energy settings
+        </Button>
+      </DialogTrigger>
+      <DialogContent>
+        <form onSubmit={submit}>
+          <DialogHeader>
+            <DialogTitle>Energy emission factor</DialogTitle>
+            <DialogDescription>
+              This factor is applied to new batch readings. Batch energy use is calculated as the
+              last meter reading minus the first.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-2 py-4">
+            <Label htmlFor="energy-emission-factor">kgCO₂e per kWh</Label>
+            <Input
+              id="energy-emission-factor"
+              type="number"
+              min="0"
+              step="any"
+              required
+              value={value}
+              onChange={(event) => setValue(event.target.value)}
+              placeholder={isLoading ? "Loading saved factor…" : "e.g. 0.4"}
+              disabled={isLoading || isSaving}
+            />
+            <p className="text-xs text-muted-foreground">
+              {settings.kgCo2ePerKwh === null
+                ? "No factor is saved yet. Batches created before saving a factor will not be recalculated."
+                : `Current factor: ${settings.kgCo2ePerKwh} kgCO₂e/kWh. Changes apply to new batches only.`}
+            </p>
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setOpen(false)} disabled={isSaving}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={isLoading || isSaving}>
+              {isSaving && <Loader2 className="h-4 w-4 animate-spin" />}
+              Save factor
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 

@@ -60,6 +60,10 @@ export type EmissionActivityRecord = {
   createdAt: string;
 };
 
+export type EnergyEmissionFactorSettings = {
+  kgCo2ePerKwh: number | null;
+};
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
@@ -111,6 +115,10 @@ function getEmissionsEndpoint() {
   return `${base}/api/emissions`;
 }
 
+function getEnergyFactorEndpoint() {
+  return `${getEmissionsEndpoint()}/energy-factor`;
+}
+
 function getHeaders(includeJson = false) {
   const token = getStoredSession().token;
   return {
@@ -127,6 +135,36 @@ function throwForHttpError(response: Response) {
   if (!response.ok) {
     throw new Error(`Unable to save emissions data (HTTP ${response.status}).`);
   }
+}
+
+function parseEnergyEmissionFactor(value: unknown): EnergyEmissionFactorSettings {
+  if (!isRecord(value)) {
+    throw new Error("The emissions service returned energy settings in an unexpected format.");
+  }
+  const factor = value.kgCo2ePerKwh;
+  if (factor !== null && (typeof factor !== "number" || !Number.isFinite(factor) || factor < 0)) {
+    throw new Error("The emissions service returned an invalid energy emission factor.");
+  }
+  return { kgCo2ePerKwh: factor };
+}
+
+export async function fetchEnergyEmissionFactor(signal?: AbortSignal) {
+  const response = await fetch(getEnergyFactorEndpoint(), {
+    headers: getHeaders(),
+    signal,
+  });
+  throwForHttpError(response);
+  return parseEnergyEmissionFactor(await response.json());
+}
+
+export async function saveEnergyEmissionFactor(kgCo2ePerKwh: number) {
+  const response = await fetch(getEnergyFactorEndpoint(), {
+    method: "PUT",
+    headers: getHeaders(true),
+    body: JSON.stringify({ kgCo2ePerKwh }),
+  });
+  throwForHttpError(response);
+  return parseEnergyEmissionFactor(await response.json());
 }
 
 export async function fetchEmissionActivities(signal?: AbortSignal) {
