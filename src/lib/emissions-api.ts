@@ -64,6 +64,33 @@ export type EnergyEmissionFactorSettings = {
   kgCo2ePerKwh: number | null;
 };
 
+function emissionPeriodSortValue(period: string) {
+  const date = /^(\d{4})-(\d{2})-(\d{2})$/.exec(period);
+  if (date) {
+    return Date.UTC(Number(date[1]), Number(date[2]) - 1, Number(date[3]));
+  }
+
+  const month = /^(\d{4})-(\d{2})$/.exec(period);
+  if (month) {
+    return Date.UTC(Number(month[1]), Number(month[2]), 0);
+  }
+
+  const quarter = /^(\d{4})-Q([1-4])$/i.exec(period);
+  if (quarter) {
+    return Date.UTC(Number(quarter[1]), Number(quarter[2]) * 3, 0);
+  }
+
+  const parsed = Date.parse(period);
+  return Number.isNaN(parsed) ? Number.NEGATIVE_INFINITY : parsed;
+}
+
+export function compareEmissionPeriodsNewestFirst(
+  left: { period: string },
+  right: { period: string },
+) {
+  return emissionPeriodSortValue(right.period) - emissionPeriodSortValue(left.period);
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }

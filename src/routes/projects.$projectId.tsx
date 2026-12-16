@@ -17,7 +17,11 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { toast } from "sonner";
 import { getDefaultDepartments } from "@/lib/evidence-config-api";
 import { fetchProjectsApi, getProjectsCache, type Batch, type EvidenceItem, type LabResult, type LaboratoryAnalysis, type Project } from "@/lib/projects-api";
-import { fetchEmissionActivities, type EmissionActivityRecord } from "@/lib/emissions-api";
+import {
+  compareEmissionPeriodsNewestFirst,
+  fetchEmissionActivities,
+  type EmissionActivityRecord,
+} from "@/lib/emissions-api";
 import {
   fetchBatchDetailsApi,
   fetchBatchPrinterDataApi,
@@ -428,7 +432,7 @@ function ProjectDetail() {
 
     setIsLoadingEmissions(true);
     setEmissionsError(null);
-    void fetchEmissionActivities(undefined, project.id)
+    void fetchEmissionActivities()
       .then((activities) => {
         if (!cancelled) setBatchEmissionActivities(activities);
       })
@@ -583,7 +587,7 @@ function ProjectDetail() {
         status: activity.status,
       });
     }
-    return Array.from(records.values());
+    return Array.from(records.values()).sort(compareEmissionPeriodsNewestFirst);
   }, [batchEmissionActivities, project.emissions, project.id]);
 
   const evidenceCount = project.evidencesCount ?? evidence.length;

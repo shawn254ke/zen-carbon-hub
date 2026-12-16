@@ -69,6 +69,7 @@ const EMISSION_CATEGORIES: { key: EmissionCategory; label: string; description: 
 ] as const;
 import {
   createEmissionActivity,
+  compareEmissionPeriodsNewestFirst,
   deleteEmissionActivity,
   fetchEnergyEmissionFactor,
   fetchEmissionActivities,
@@ -167,7 +168,8 @@ function EmissionsPage() {
       unallocatedEmissionsKgCo2e: entry.unallocatedEmissionsKgCo2e,
       details: entry.details,
     }));
-    return filter === "all" ? mapped : mapped.filter((entry) => entry.category === filter);
+    const filtered = filter === "all" ? mapped : mapped.filter((entry) => entry.category === filter);
+    return filtered.sort(compareEmissionPeriodsNewestFirst);
   }, [activities, filter]);
 
   const allEntries: DisplayActivity[] = useMemo(
