@@ -21,6 +21,7 @@ export type BatchDataSyncEntry = {
 };
 
 export type BatchSyncItem = {
+  id?: string;
   batchCode: string;
   co2Injected: string;
   startTime: string;
@@ -58,6 +59,7 @@ type BackendBatchDataSyncDto = Partial<BatchDataSyncEntry> & {
   co2Weight?: string | number | null;
 };
 type BackendBatchSyncDto = {
+  id?: string | number | null;
   batchCode?: string | null;
   co2Injected?: string | number | null;
   startTime?: string | null;
@@ -89,6 +91,11 @@ type BackendBatchPrinterDataDto = {
   total?: string | number | null;
   carbonated?: boolean | null;
 };
+
+const batchDetailCache = new Map<string, BatchSyncItem>();
+const batchDetailRequests = new Map<string, Promise<BatchSyncItem>>();
+const printerDataCache = new Map<string, BatchPrinterData[]>();
+const printerDataRequests = new Map<string, Promise<BatchPrinterData[]>>();
 
 function getBatchesEndpoint(projectId?: string) {
   const base = import.meta.env.VITE_API_BASE_URL?.replace(/\/$/, "") ?? "";
@@ -165,6 +172,7 @@ function mapBatchData(dto: BackendBatchDataSyncDto): BatchDataSyncEntry {
 
 function mapBatch(dto: BackendBatchSyncDto): BatchSyncItem {
   return {
+    id: dto.id == null ? undefined : String(dto.id),
     batchCode: (dto.batchCode ?? "").trim(),
     co2Injected: String(dto.co2Injected ?? "").trim(),
     startTime: (dto.startTime ?? "").trim(),
@@ -196,20 +204,66 @@ export async function fetchBatchesApi(token?: string | null, projectId?: string)
   return data.map(mapBatch).filter((batch) => batch.batchCode);
 }
 
-export async function fetchBatchPrinterDataApi(token?: string | null) {
+export function fetchBatchDetailsApi(batchId: string, token?: string | null) {
   const authToken = token ?? getStoredSession().token;
-  const response = await fetch(getBatchPrinterDataEndpoint(), {
+  const cacheKey = `${authToken ?? ""}:${batchId}`;
+  const cached = batchDetailCache.get(cacheKey);
+  if (cached) return Promise.resolve(cached);
+
+  const existingRequest = batchDetailRequests.get(cacheKey);
+  if (existingRequest) return existingRequest;
+
+  const base = import.meta.env.VITE_API_BASE_URL?.replace(/\/$/, "") ?? "";
+  const endpoint = base ? `${base}/api/batches/${encodeURIComponent(batchId)}` : `/api/batches/${encodeURIComponent(batchId)}`;
+  const request = fetch(endpoint, {
     headers: authToken ? { Authorization: `Bearer ${authToken}` } : undefined,
-  });
-
-  if (!response.ok) {
-    if (response.status === 401) {
-      expireSession();
-      throw new Error("Your session has expired. Please sign in again.");
+  }).then(async (response) => {
+    if (!response.ok) {
+      if (response.status === 401) {
+        expireSession();
+        throw new Error("Your session has expired. Please sign in again.");
+      }
+      throw new Error(`Unable to load batch details (${response.status})`);
     }
-    throw new Error(`Unable to load batch printer data (${response.status})`);
-  }
 
-  const data = (await response.json()) as BackendBatchPrinterDataDto[];
-  return data.map(mapBatchPrinterData);
+    const data = (await response.json()) as BackendBatchSyncDto;
+    const batch = mapBatch(data);
+    batchDetailCache.set(cacheKey, batch);
+    return batch;
+  }).finally(() => {
+    batchDetailRequests.delete(cacheKey);
+  });
+  batchDetailRequests.set(cacheKey, request);
+  return request;
+}
+
+export function fetchBatchPrinterDataApi(token?: string | null) {
+  const authToken = token ?? getStoredSession().token;
+  const cacheKey = authToken ?? "";
+  const cached = printerDataCache.get(cacheKey);
+  if (cached) return Promise.resolve(cached);
+
+  const existingRequest = printerDataRequests.get(cacheKey);
+  if (existingRequest) return existingRequest;
+
+  const request = fetch(getBatchPrinterDataEndpoint(), {
+    headers: authToken ? { Authorization: `Bearer ${authToken}` } : undefined,
+  }).then(async (response) => {
+    if (!response.ok) {
+      if (response.status === 401) {
+        expireSession();
+        throw new Error("Your session has expired. Please sign in again.");
+      }
+      throw new Error(`Unable to load batch printer data (${response.status})`);
+    }
+
+    const data = (await response.json()) as BackendBatchPrinterDataDto[];
+    const batches = data.map(mapBatchPrinterData);
+    printerDataCache.set(cacheKey, batches);
+    return batches;
+  }).finally(() => {
+    printerDataRequests.delete(cacheKey);
+  });
+  printerDataRequests.set(cacheKey, request);
+  return request;
 }

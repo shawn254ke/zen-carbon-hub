@@ -7,7 +7,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ArrowLeft, Plus, Download, FlaskConical, Loader2, Search, ChevronLeft } from "lucide-react";
 import { getStoredSession, useAuth } from "@/lib/auth";
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DialogTrigger } from "@/components/ui/dialog";
 import { ChevronDown, ChevronRight, Settings2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -18,8 +18,8 @@ import { toast } from "sonner";
 import { getDefaultDepartments } from "@/lib/evidence-config-api";
 import { fetchProjectsApi, getProjectsCache, type Batch, type EvidenceItem, type LabResult, type LaboratoryAnalysis, type Project } from "@/lib/projects-api";
 import {
+  fetchBatchDetailsApi,
   fetchBatchPrinterDataApi,
-  fetchBatchesApi,
   type BatchDataSyncEntry,
   type BatchPrinterData,
   type BatchSyncItem,
@@ -365,35 +365,39 @@ function ProjectDetail() {
 
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [entryDialogBatch, setEntryDialogBatch] = useState<string | null>(null);
-  const [syncedBatches, setSyncedBatches] = useState<BatchSyncItem[]>([]);
-  const [batchSyncError, setBatchSyncError] = useState<string | null>(null);
+  const [syncedBatchDetails, setSyncedBatchDetails] = useState<Record<string, BatchSyncItem>>({});
+  const [batchDetailLoading, setBatchDetailLoading] = useState<Record<string, boolean>>({});
+  const [batchDetailErrors, setBatchDetailErrors] = useState<Record<string, string>>({});
   const [batchPrinterData, setBatchPrinterData] = useState<BatchPrinterData[]>([]);
-  const [isLoadingPrinterData, setIsLoadingPrinterData] = useState(true);
+  const [isLoadingPrinterData, setIsLoadingPrinterData] = useState(false);
   const [printerDataError, setPrinterDataError] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState("operations");
 
-  useEffect(() => {
-    let cancelled = false;
-
-    void fetchBatchesApi(token, project.id)
-      .then((batches) => {
-        if (!cancelled) {
-          setSyncedBatches(batches);
-          setBatchSyncError(null);
-        }
-      })
-      .catch((error) => {
-        if (!cancelled) {
-          setSyncedBatches([]);
-          setBatchSyncError(error instanceof Error ? error.message : "Unable to load synchronized batches.");
-        }
+  const loadSyncedBatch = useCallback(async (batchId: string) => {
+    setBatchDetailLoading((current) => ({ ...current, [batchId]: true }));
+    try {
+      const batch = await fetchBatchDetailsApi(batchId, token);
+      setSyncedBatchDetails((current) => ({ ...current, [batchId]: batch }));
+      setBatchDetailErrors((current) => {
+        const next = { ...current };
+        delete next[batchId];
+        return next;
       });
-
-    return () => { cancelled = true; };
+    } catch (error) {
+      setBatchDetailErrors((current) => ({
+        ...current,
+        [batchId]: error instanceof Error ? error.message : "Unable to load batch details.",
+      }));
+    } finally {
+      setBatchDetailLoading((current) => ({ ...current, [batchId]: false }));
+    }
   }, [token]);
 
   useEffect(() => {
+    if (activeTab !== "concrete-batches") return;
     let cancelled = false;
 
+    setIsLoadingPrinterData(true);
     void fetchBatchPrinterDataApi(token)
       .then((data) => {
         if (!cancelled) {
@@ -412,7 +416,7 @@ function ProjectDetail() {
       });
 
     return () => { cancelled = true; };
-  }, [token]);
+  }, [activeTab, token]);
 
   const apiBatches = (project.batch ?? []).filter((b) => {
     const code = (b.code ?? "").trim();
@@ -423,15 +427,8 @@ function ProjectDetail() {
     return b.projectId === project.id && code.length > 0 && !isPlaceholderBatchCode(code);
   });
   const normalizeBatchCode = (value: string | undefined | null) => (value ?? "").trim().toLowerCase();
-  const projectBatchCodes = useMemo(
-    () => new Set(apiBatches.map((batch) => normalizeBatchCode(batch.code))),
-    [apiBatches],
-  );
   const allBatches = useMemo(() => {
     const seen = new Set<string>();
-    const syncedBatchesByCode = new Map(
-      syncedBatches.map((batch) => [normalizeBatchCode(batch.batchCode), batch]),
-    );
     const merged: Array<{
       id: string;
       code: string;
@@ -466,45 +463,18 @@ function ProjectDetail() {
     });
 
     apiBatches.forEach((b) => {
-      const syncedBatch = syncedBatchesByCode.get(normalizeBatchCode(b.code));
       pushDistinct({
         id: b.id, code: b.code, runDate: b.runDate,
-        timestamp: b.timestamp ?? syncedBatch?.startTime,
-        finesKg: syncedBatch?.fines ?? b.fines,
-        coarseKg: syncedBatch?.coarse ?? b.coarse,
+        timestamp: b.timestamp,
+        finesKg: b.fines,
+        coarseKg: b.coarse,
         biocharKg: undefined,
-        cementKg: syncedBatch?.cement ?? b.cement,
+        cementKg: b.cement,
         waterKg: b.waterUsed,
-        admixtureKg: syncedBatch?.admixture ?? syncedBatch?.addMixture ?? b.addMixture,
+        admixtureKg: b.addMixture,
         status: b.status, createdBy: "—", extra: undefined, apiBatch: b,
       });
     });
-
-    syncedBatches
-      .filter((syncedBatch) => {
-        const code = (syncedBatch.batchCode ?? "").trim();
-        if (!code || isPlaceholderBatchCode(code)) return false;
-        if (!projectBatchCodes.has(normalizeBatchCode(code))) return false;
-        return !apiBatches.some((apiBatch) => normalizeBatchCode(apiBatch.code) === normalizeBatchCode(code));
-      })
-      .forEach((syncedBatch) => {
-        pushDistinct({
-          id: `sync-${syncedBatch.batchCode}`,
-          code: syncedBatch.batchCode,
-          runDate: syncedBatch.startTime ? syncedBatch.startTime.slice(0, 10) : "—",
-          timestamp: syncedBatch.startTime,
-          finesKg: undefined,
-          coarseKg: undefined,
-          biocharKg: undefined,
-          cementKg: undefined,
-          waterKg: undefined,
-          admixtureKg: undefined,
-          status: "complete",
-          createdBy: "—",
-          extra: undefined,
-          apiBatch: undefined,
-        });
-      });
 
     return merged.sort((left, right) => {
       const leftTimestamp = Date.parse(left.timestamp ?? "");
@@ -513,7 +483,7 @@ function ProjectDetail() {
       if (!Number.isFinite(rightTimestamp)) return -1;
       return rightTimestamp - leftTimestamp;
     });
-  }, [apiBatches, projectBatchCodes, projectExtras, syncedBatches]);
+  }, [apiBatches, projectExtras]);
   const [batchSearch, setBatchSearch] = useState("");
   const [batchSortOrder, setBatchSortOrder] = useState("newest");
   const [batchPage, setBatchPage] = useState(1);
@@ -536,8 +506,15 @@ function ProjectDetail() {
     currentBatchPage * BATCH_PAGE_SIZE,
   );
   const latestOperationBatch = allBatches[0];
+  const latestOperationBatchId = latestOperationBatch?.apiBatch?.backendId;
+  useEffect(() => {
+    if (latestOperationBatchId && !syncedBatchDetails[latestOperationBatchId]) {
+      void loadSyncedBatch(latestOperationBatchId);
+    }
+  }, [latestOperationBatchId, loadSyncedBatch, syncedBatchDetails]);
+
   const latestOperationSyncedBatch = latestOperationBatch
-    ? syncedBatches.find((batch) => normalizeBatchCode(batch.batchCode) === normalizeBatchCode(latestOperationBatch.code))
+    ? syncedBatchDetails[latestOperationBatchId ?? ""]
     : undefined;
   const latestOperationReading = latestOperationSyncedBatch?.batchData.reduce<BatchDataSyncEntry | undefined>(
     (latest, entry) => {
@@ -732,7 +709,7 @@ function ProjectDetail() {
           <MiniStat label="Lab results" value={String(labCount)} />
         </div>
 
-        <Tabs defaultValue="operations">
+        <Tabs value={activeTab} onValueChange={setActiveTab}>
           <TabsList>
             <TabsTrigger value="operations">Operations</TabsTrigger>
             <TabsTrigger value="batches">Carbonation cycle data</TabsTrigger>
@@ -809,11 +786,6 @@ function ProjectDetail() {
                   )}
                 </CardHeader>
                 <CardContent>
-                  {batchSyncError && (
-                    <div className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
-                      {batchSyncError}
-                    </div>
-                  )}
                   <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center">
                     <div className="relative flex-1 sm:max-w-sm">
                       <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -862,7 +834,8 @@ function ProjectDetail() {
                     <TableBody>
                       {visibleBatches.map((b) => {
                         const isOpen = !!expanded[b.id];
-                        const syncedBatch = syncedBatches.find((item) => item.batchCode.trim().toLowerCase() === b.code.trim().toLowerCase());
+                        const backendBatchId = b.apiBatch?.backendId;
+                        const syncedBatch = backendBatchId ? syncedBatchDetails[backendBatchId] : undefined;
                         const entries = batchData[b.id] ?? (b.apiBatch ? mapApiBatchToEntries(b.apiBatch, pathway) : []);
                         return (
                           <Fragment key={b.id}>
@@ -870,7 +843,13 @@ function ProjectDetail() {
                               <TableCell className="w-8 p-2">
                                 <button
                                   type="button"
-                                  onClick={() => setExpanded((s) => ({ ...s, [b.id]: !s[b.id] }))}
+                                  onClick={() => {
+                                    const nextOpen = !isOpen;
+                                    setExpanded((s) => ({ ...s, [b.id]: nextOpen }));
+                                    if (nextOpen && backendBatchId && !syncedBatch) {
+                                      void loadSyncedBatch(backendBatchId);
+                                    }
+                                  }}
                                   className="rounded p-0.5 hover:bg-muted"
                                   aria-label={isOpen ? "Collapse" : "Expand"}
                                 >
@@ -895,6 +874,22 @@ function ProjectDetail() {
                                       batch={syncedBatch}
                                       onDownload={() => exportBatchCsv(b, buildSyncedBatchCsvRows(syncedBatch, b.runDate))}
                                     />
+                                  ) : backendBatchId && batchDetailLoading[backendBatchId] ? (
+                                    <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                                      <Loader2 className="h-4 w-4 animate-spin" />
+                                      Loading batch readings...
+                                    </div>
+                                  ) : backendBatchId && batchDetailErrors[backendBatchId] ? (
+                                    <div className="flex flex-col items-start gap-2 text-sm">
+                                      <p className="text-destructive">{batchDetailErrors[backendBatchId]}</p>
+                                      <Button variant="outline" size="sm" onClick={() => void loadSyncedBatch(backendBatchId)}>
+                                        Retry
+                                      </Button>
+                                    </div>
+                                  ) : backendBatchId ? (
+                                    <Button variant="outline" size="sm" onClick={() => void loadSyncedBatch(backendBatchId)}>
+                                      Load batch readings
+                                    </Button>
                                   ) : (
                                     <BatchDataPanel
                                       pathway={pathway}

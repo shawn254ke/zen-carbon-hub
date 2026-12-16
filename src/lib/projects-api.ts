@@ -242,6 +242,7 @@ type BackendBatchDto = {
   finalPressure?: string | number | null;
   initialFlowRate?: string | number | null;
   finalFlowRate?: string | number | null;
+  startTime?: string | null;
   energy?: string | null;
   timestamp?: string | null;
   status?: string | null;
@@ -451,13 +452,13 @@ function mapBatches(items: BackendBatchDto[] | null | undefined, projectId: stri
         backendId: /^\d+$/.test(backendId) ? backendId : undefined,
         projectId: String(item.projectId ?? projectId),
         code: batchNumber,
-        runDate: (item.timestamp ?? "—").slice(0, 10),
+        runDate: (item.timestamp ?? item.startTime ?? "—").slice(0, 10),
         feedstock: "—",
         massKg: 0,
         yieldKg: 0,
         temperatureC: 0,
         status: normalizeBatchStatus(item.status),
-        timestamp: item.timestamp ?? undefined,
+        timestamp: item.timestamp ?? item.startTime ?? undefined,
         energy: item.energy ?? undefined,
         cement: item.cement != null ? toNumber(item.cement) : undefined,
         fines: item.fines != null ? toNumber(item.fines) : undefined,
