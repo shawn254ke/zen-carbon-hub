@@ -751,7 +751,7 @@ function ProjectDetail() {
         </div>
 
         <Tabs value={activeTab} onValueChange={setActiveTab}>
-          <TabsList>
+          <TabsList className="h-auto w-full flex-wrap justify-start gap-1">
             <TabsTrigger value="operations">Operations</TabsTrigger>
             <TabsTrigger value="batches">Carbonation cycle data</TabsTrigger>
             <TabsTrigger value="concrete-batches">Concrete batch data</TabsTrigger>
