@@ -167,8 +167,11 @@ export async function saveEnergyEmissionFactor(kgCo2ePerKwh: number) {
   return parseEnergyEmissionFactor(await response.json());
 }
 
-export async function fetchEmissionActivities(signal?: AbortSignal) {
-  const response = await fetch(getEmissionsEndpoint(), {
+export async function fetchEmissionActivities(signal?: AbortSignal, projectId?: string) {
+  const endpoint = projectId
+    ? `${getEmissionsEndpoint()}?projectId=${encodeURIComponent(projectId)}`
+    : getEmissionsEndpoint();
+  const response = await fetch(endpoint, {
     headers: getHeaders(),
     signal,
   });

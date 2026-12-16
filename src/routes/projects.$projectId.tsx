@@ -17,6 +17,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { toast } from "sonner";
 import { getDefaultDepartments } from "@/lib/evidence-config-api";
 import { fetchProjectsApi, getProjectsCache, type Batch, type EvidenceItem, type LabResult, type LaboratoryAnalysis, type Project } from "@/lib/projects-api";
+import { fetchEmissionActivities, type EmissionActivityRecord } from "@/lib/emissions-api";
 import {
   fetchBatchDetailsApi,
   fetchBatchPrinterDataApi,
@@ -372,6 +373,9 @@ function ProjectDetail() {
   const [isLoadingPrinterData, setIsLoadingPrinterData] = useState(false);
   const [printerDataError, setPrinterDataError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState("operations");
+  const [batchEmissionActivities, setBatchEmissionActivities] = useState<EmissionActivityRecord[]>([]);
+  const [isLoadingEmissions, setIsLoadingEmissions] = useState(false);
+  const [emissionsError, setEmissionsError] = useState<string | null>(null);
 
   const loadSyncedBatch = useCallback(async (batchId: string) => {
     setBatchDetailLoading((current) => ({ ...current, [batchId]: true }));
@@ -417,6 +421,32 @@ function ProjectDetail() {
 
     return () => { cancelled = true; };
   }, [activeTab, token]);
+
+  useEffect(() => {
+    if (activeTab !== "emissions") return;
+    let cancelled = false;
+
+    setIsLoadingEmissions(true);
+    setEmissionsError(null);
+    void fetchEmissionActivities(undefined, project.id)
+      .then((activities) => {
+        if (!cancelled) setBatchEmissionActivities(activities);
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setEmissionsError(
+            error instanceof Error ? error.message : "Unable to load project emissions.",
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingEmissions(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, project.id]);
 
   const apiBatches = (project.batch ?? []).filter((b) => {
     const code = (b.code ?? "").trim();
@@ -539,7 +569,22 @@ function ProjectDetail() {
   const [addOpen, setAddOpen] = useState(false);
   const labs = project.labResults ?? [];
   const evidence = project.evidences ?? [];
-  const emissions = project.emissions ?? [];
+  const projectEmissions = project.emissions ?? [];
+  const emissions = useMemo(() => {
+    const records = new Map(projectEmissions.map((entry) => [String(entry.id), entry]));
+    for (const activity of batchEmissionActivities) {
+      records.set(String(activity.id), {
+        id: String(activity.id),
+        projectId: project.id,
+        scope: activity.scope,
+        activity: activity.activity,
+        period: activity.period,
+        tco2e: (activity.emissionsKgCo2e ?? 0) / 1000,
+        status: activity.status,
+      });
+    }
+    return Array.from(records.values());
+  }, [batchEmissionActivities, project.id, projectEmissions]);
 
   const evidenceCount = project.evidencesCount ?? evidence.length;
   const labCount = project.labCount ?? labs.length;
@@ -1197,6 +1242,11 @@ function ProjectDetail() {
                 <CardDescription>Removals and emissions tracked per scope.</CardDescription>
               </CardHeader>
               <CardContent>
+                {emissionsError && (
+                  <p role="alert" className="mb-3 text-sm text-destructive">
+                    {emissionsError}
+                  </p>
+                )}
                 <Table>
                   <TableHeader><TableRow>
                     <TableHead>Scope</TableHead><TableHead>Activity</TableHead><TableHead>Period</TableHead><TableHead className="text-right">tCO₂e</TableHead>
@@ -1210,7 +1260,7 @@ function ProjectDetail() {
                         <TableCell className="text-right font-medium">{e.tco2e.toLocaleString()}</TableCell>
                       </TableRow>
                     ))}
-                    {emissions.length === 0 && <TableRow><TableCell colSpan={4} className="text-center text-muted-foreground">No emissions activities.</TableCell></TableRow>}
+                    {emissions.length === 0 && <TableRow><TableCell colSpan={4} className="text-center text-muted-foreground">{isLoadingEmissions ? "Loading emissions…" : "No emissions activities."}</TableCell></TableRow>}
                   </TableBody>
                 </Table>
               </CardContent>
