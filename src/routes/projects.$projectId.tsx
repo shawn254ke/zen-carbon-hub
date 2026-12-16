@@ -374,7 +374,7 @@ function ProjectDetail() {
   useEffect(() => {
     let cancelled = false;
 
-    void fetchBatchesApi(token)
+    void fetchBatchesApi(token, project.id)
       .then((batches) => {
         if (!cancelled) {
           setSyncedBatches(batches);

@@ -90,9 +90,10 @@ type BackendBatchPrinterDataDto = {
   carbonated?: boolean | null;
 };
 
-function getBatchesEndpoint() {
+function getBatchesEndpoint(projectId?: string) {
   const base = import.meta.env.VITE_API_BASE_URL?.replace(/\/$/, "") ?? "";
-  return base ? `${base}/api/batches` : "/api/batches";
+  const endpoint = base ? `${base}/api/batches` : "/api/batches";
+  return projectId ? `${endpoint}?projectId=${encodeURIComponent(projectId)}` : endpoint;
 }
 
 function getBatchPrinterDataEndpoint() {
@@ -177,9 +178,9 @@ function mapBatch(dto: BackendBatchSyncDto): BatchSyncItem {
   };
 }
 
-export async function fetchBatchesApi(token?: string | null) {
+export async function fetchBatchesApi(token?: string | null, projectId?: string) {
   const authToken = token ?? getStoredSession().token;
-  const response = await fetch(getBatchesEndpoint(), {
+  const response = await fetch(getBatchesEndpoint(projectId), {
     headers: authToken ? { Authorization: `Bearer ${authToken}` } : undefined,
   });
 
