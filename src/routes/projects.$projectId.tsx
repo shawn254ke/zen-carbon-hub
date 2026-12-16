@@ -572,7 +572,7 @@ function ProjectDetail() {
   const projectEmissions = project.emissions ?? [];
   const emissions = useMemo(() => {
     const records = new Map(projectEmissions.map((entry) => [String(entry.id), entry]));
-    for (const activity of batchEmissionActivities) {
+    for (const activity of batchEmissionActivities.filter((entry) => entry.projectId === project.id)) {
       records.set(String(activity.id), {
         id: String(activity.id),
         projectId: project.id,

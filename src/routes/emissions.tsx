@@ -556,8 +556,8 @@ function EnergyEmissionSettingsDialog({
           <DialogHeader>
             <DialogTitle>Energy emission factor</DialogTitle>
             <DialogDescription>
-              This factor is applied to new batch readings. Batch energy use is calculated as the
-              last meter reading minus the first.
+              Batch energy use is calculated as the last meter reading minus the first. Saving a
+              factor calculates emissions for existing and new batches.
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-2 py-4">
@@ -575,8 +575,8 @@ function EnergyEmissionSettingsDialog({
             />
             <p className="text-xs text-muted-foreground">
               {settings.kgCo2ePerKwh === null
-                ? "No factor is saved yet. Batches created before saving a factor will not be recalculated."
-                : `Current factor: ${settings.kgCo2ePerKwh} kgCO₂e/kWh. Changes apply to new batches only.`}
+                ? "No factor is saved yet. Save one to calculate available batch energy records."
+                : `Current factor: ${settings.kgCo2ePerKwh} kgCO₂e/kWh. Saving changes recalculates existing batch emissions.`}
             </p>
           </div>
           <DialogFooter>
