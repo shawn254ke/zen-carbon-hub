@@ -569,10 +569,10 @@ function ProjectDetail() {
   const [addOpen, setAddOpen] = useState(false);
   const labs = project.labResults ?? [];
   const evidence = project.evidences ?? [];
-  const projectEmissions = project.emissions ?? [];
   const emissions = useMemo(() => {
-    const records = new Map(projectEmissions.map((entry) => [String(entry.id), entry]));
-    for (const activity of batchEmissionActivities.filter((entry) => entry.projectId === project.id)) {
+    const records = new Map((project.emissions ?? []).map((entry) => [String(entry.id), entry]));
+    for (const activity of batchEmissionActivities) {
+      if (activity.projectId !== project.id) continue;
       records.set(String(activity.id), {
         id: String(activity.id),
         projectId: project.id,
@@ -584,7 +584,7 @@ function ProjectDetail() {
       });
     }
     return Array.from(records.values());
-  }, [batchEmissionActivities, project.id, projectEmissions]);
+  }, [batchEmissionActivities, project.emissions, project.id]);
 
   const evidenceCount = project.evidencesCount ?? evidence.length;
   const labCount = project.labCount ?? labs.length;
