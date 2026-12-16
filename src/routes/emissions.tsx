@@ -263,6 +263,7 @@ function EmissionsPage() {
               onSaved={(settings) => {
                 setEnergyFactor(settings.kgCo2ePerKwh);
                 setEnergyFactorError(null);
+                setRefreshKey((key) => key + 1);
                 toast.success("Energy emission factor saved.");
               }}
             />
@@ -556,8 +557,8 @@ function EnergyEmissionSettingsDialog({
           <DialogHeader>
             <DialogTitle>Energy emission factor</DialogTitle>
             <DialogDescription>
-              Batch energy use is calculated as the last meter reading minus the first. Saving a
-              factor calculates emissions for existing and new batches.
+              The latest batch energy reading is multiplied by this factor. Zero readings are
+              skipped. Existing batches are backfilled once; new batches are recorded automatically.
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-2 py-4">
@@ -576,7 +577,7 @@ function EnergyEmissionSettingsDialog({
             <p className="text-xs text-muted-foreground">
               {settings.kgCo2ePerKwh === null
                 ? "No factor is saved yet. Save one to calculate available batch energy records."
-                : `Current factor: ${settings.kgCo2ePerKwh} kgCO₂e/kWh. Saving changes recalculates existing batch emissions.`}
+                : `Current factor: ${settings.kgCo2ePerKwh} kgCO₂e/kWh. Later changes apply to new batch records.`}
             </p>
           </div>
           <DialogFooter>
