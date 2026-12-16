@@ -428,28 +428,27 @@ function ProjectDetail() {
 
   useEffect(() => {
     if (activeTab !== "emissions") return;
-    let cancelled = false;
+    const controller = new AbortController();
 
+    setBatchEmissionActivities([]);
     setIsLoadingEmissions(true);
     setEmissionsError(null);
-    void fetchEmissionActivities()
+    void fetchEmissionActivities(controller.signal)
       .then((activities) => {
-        if (!cancelled) setBatchEmissionActivities(activities);
+        if (!controller.signal.aborted) setBatchEmissionActivities(activities);
       })
       .catch((error) => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setEmissionsError(
             error instanceof Error ? error.message : "Unable to load project emissions.",
           );
         }
       })
       .finally(() => {
-        if (!cancelled) setIsLoadingEmissions(false);
+        if (!controller.signal.aborted) setIsLoadingEmissions(false);
       });
 
-    return () => {
-      cancelled = true;
-    };
+    return () => controller.abort();
   }, [activeTab, project.id]);
 
   const apiBatches = (project.batch ?? []).filter((b) => {
@@ -574,21 +573,14 @@ function ProjectDetail() {
   const labs = project.labResults ?? [];
   const evidence = project.evidences ?? [];
   const emissions = useMemo(() => {
-    const records = new Map((project.emissions ?? []).map((entry) => [String(entry.id), entry]));
-    for (const activity of batchEmissionActivities) {
-      if (activity.projectId !== project.id) continue;
-      records.set(String(activity.id), {
-        id: String(activity.id),
-        projectId: project.id,
-        scope: activity.scope,
-        activity: activity.activity,
-        period: activity.period,
-        tco2e: (activity.emissionsKgCo2e ?? 0) / 1000,
-        status: activity.status,
-      });
-    }
-    return Array.from(records.values()).sort(compareEmissionPeriodsNewestFirst);
-  }, [batchEmissionActivities, project.emissions, project.id]);
+    return batchEmissionActivities
+      .filter((activity) => activity.projectId === project.id)
+      .sort(compareEmissionPeriodsNewestFirst);
+  }, [batchEmissionActivities, project.id]);
+  const totalProjectEmissionsKgCo2e = useMemo(
+    () => emissions.reduce((total, activity) => total + (activity.emissionsKgCo2e ?? 0), 0),
+    [emissions],
+  );
 
   const evidenceCount = project.evidencesCount ?? evidence.length;
   const labCount = project.labCount ?? labs.length;
@@ -1243,7 +1235,7 @@ function ProjectDetail() {
             <Card>
               <CardHeader>
                 <CardTitle>Emissions activities</CardTitle>
-                <CardDescription>Removals and emissions tracked per scope.</CardDescription>
+                <CardDescription>Emissions activities recorded for this project.</CardDescription>
               </CardHeader>
               <CardContent>
                 {emissionsError && (
@@ -1251,9 +1243,13 @@ function ProjectDetail() {
                     {emissionsError}
                   </p>
                 )}
+                <p className="mb-4 text-sm font-medium">
+                  Total project emissions:{" "}
+                  {totalProjectEmissionsKgCo2e.toLocaleString(undefined, { maximumFractionDigits: 3 })} kgCO₂e
+                </p>
                 <Table>
                   <TableHeader><TableRow>
-                    <TableHead>Scope</TableHead><TableHead>Activity</TableHead><TableHead>Period</TableHead><TableHead className="text-right">tCO₂e</TableHead>
+                    <TableHead>Scope</TableHead><TableHead>Activity</TableHead><TableHead>Period</TableHead><TableHead className="text-right">kgCO₂e</TableHead>
                   </TableRow></TableHeader>
                   <TableBody>
                     {emissions.map((e) => (
@@ -1261,7 +1257,11 @@ function ProjectDetail() {
                         <TableCell><Badge variant={e.scope === "removals" ? "default" : "outline"}>{e.scope}</Badge></TableCell>
                         <TableCell>{e.activity}</TableCell>
                         <TableCell>{e.period}</TableCell>
-                        <TableCell className="text-right font-medium">{e.tco2e.toLocaleString()}</TableCell>
+                        <TableCell className="text-right font-medium">
+                          {e.emissionsKgCo2e === null
+                            ? "Pending"
+                            : e.emissionsKgCo2e.toLocaleString(undefined, { maximumFractionDigits: 3 })}
+                        </TableCell>
                       </TableRow>
                     ))}
                     {emissions.length === 0 && <TableRow><TableCell colSpan={4} className="text-center text-muted-foreground">{isLoadingEmissions ? "Loading emissions…" : "No emissions activities."}</TableCell></TableRow>}
